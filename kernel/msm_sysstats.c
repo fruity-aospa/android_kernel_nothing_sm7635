@@ -661,6 +661,7 @@ static const struct genl_ops sysstats_ops[] = {
 	{
 		.cmd		= SYSSTATS_TASK_CMD_GET,
 		.validate	= GENL_DONT_VALIDATE_STRICT | GENL_DONT_VALIDATE_DUMP,
+		.flags		= GENL_ADMIN_PERM,
 		.doit		= sysstats_task_user_cmd,
 		.start		= sysstats_dump_start,
 		.dumpit		= sysstats_task_foreach,
@@ -668,11 +669,13 @@ static const struct genl_ops sysstats_ops[] = {
 	{
 		.cmd		= SYSSTATS_MEMINFO_CMD_GET,
 		.validate	= GENL_DONT_VALIDATE_STRICT | GENL_DONT_VALIDATE_DUMP,
+		.flags		= GENL_ADMIN_PERM,
 		.doit		= sysstats_meminfo_user_cmd,
 	},
 	{
 		.cmd		= SYSSTATS_PIDS_CMD_GET,
 		.validate	= GENL_DONT_VALIDATE_STRICT | GENL_DONT_VALIDATE_DUMP,
+		.flags		= GENL_ADMIN_PERM,
 		.start		= sysstats_dump_start,
 		.dumpit		= sysstats_all_pids_of_name,
 	}
