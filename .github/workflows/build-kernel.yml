@@ -72,11 +72,15 @@ jobs:
           echo "CLANG_DIR=${CLANG_DIR}" >> "$GITHUB_ENV"
           "${CLANG_DIR}/bin/clang" --version
 
-      - name: Setup SukiSU-Nova (latest main)
+      - name: Setup SukiSU-Nova (latest builtin/main)
         run: |
           mkdir -p release_artifacts
           rm -rf drivers/kernelsu KernelSU
-          curl -LSs "https://raw.githubusercontent.com/SukiSU-Nova/SukiSU-Nova/main/kernel/setup.sh" | bash -s main
+          KSU_BRANCH="main"
+          if [ "${{ inputs.enable_susfs }}" = "true" ]; then
+            KSU_BRANCH="builtin"
+          fi
+          curl -LSs "https://raw.githubusercontent.com/SukiSU-Nova/SukiSU-Nova/${KSU_BRANCH}/kernel/setup.sh" | bash -s "${KSU_BRANCH}"
 
           SUKISU_APK_URL=$(curl -s "https://api.github.com/repos/SukiSU-Nova/SukiSU-Nova/releases/latest" | jq -r '.assets[] | select(.name | endswith("arm64-v8a-release.apk")) | .browser_download_url' | head -n 1)
           if [ -n "${SUKISU_APK_URL}" ] && [ "${SUKISU_APK_URL}" != "null" ]; then
@@ -163,6 +167,9 @@ jobs:
           grep -E "^CONFIG_KSU=y|^CONFIG_NOMOUNT=y|^CONFIG_KSU_SUSFS=y|^CONFIG_KPM=" out/.config
           grep -q "^CONFIG_KSU=y" out/.config
           grep -q "^CONFIG_NOMOUNT=y" out/.config
+          if [ "${{ inputs.enable_susfs }}" = "true" ]; then
+            grep -q "^CONFIG_KSU_SUSFS=y" out/.config
+          fi
 
       - name: Compile Kernel Image
         run: |
