@@ -1,0 +1,239 @@
+name: Build Calcite 6.1 Kernel (SukiSU-Nova + NoMount)
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: 'Kernel base branch'
+        required: true
+        type: string
+        default: 'calcite-6.1-sukisu'
+      clang_version:
+        description: 'AOSP Clang version'
+        required: true
+        type: string
+        default: 'r547379'
+      enable_susfs:
+        description: 'Apply SUSFS (gki-android14-6.1)'
+        required: false
+        type: boolean
+        default: true
+      enable_kpm:
+        description: 'Enable SukiSU KPM'
+        required: false
+        type: boolean
+        default: false
+      branding:
+        description: 'Kernel localversion branding'
+        required: false
+        type: string
+        default: '-calcite-sukisu-nomount'
+
+jobs:
+  build-kernel:
+    name: Build 6.1 (${{ inputs.branch }})
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: write
+
+    steps:
+      - name: Maximize build disk space
+        uses: easimon/maximize-build-space@master
+        with:
+          root-reserve-mb: 8192
+          temp-reserve-mb: 2048
+          remove-dotnet: 'true'
+          remove-android: 'true'
+          remove-haskell: 'true'
+          remove-codeql: 'true'
+
+      - name: Checkout Kernel Source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
+          fetch-depth: 10
+
+      - name: Install Build Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential ccache curl flex \
+            git gnupg gperf libelf-dev libssl-dev lz4 make libncurses-dev \
+            python3 python3-pip rsync tar unzip wget xz-utils zlib1g-dev \
+            dwarves jq zip
+
+      - name: Setup AOSP Clang (${{ inputs.clang_version }})
+        run: |
+          CLANG_DIR="${RUNNER_TEMP}/clang"
+          mkdir -p "${CLANG_DIR}"
+          curl -fsSL --retry 3 "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-${{ inputs.clang_version }}.tar.gz" | tar -xz -C "${CLANG_DIR}"
+          echo "${CLANG_DIR}/bin" >> "$GITHUB_PATH"
+          echo "CLANG_DIR=${CLANG_DIR}" >> "$GITHUB_ENV"
+          "${CLANG_DIR}/bin/clang" --version
+
+      - name: Setup SukiSU-Nova (latest main)
+        run: |
+          mkdir -p release_artifacts
+          rm -rf drivers/kernelsu KernelSU
+          curl -LSs "https://raw.githubusercontent.com/SukiSU-Nova/SukiSU-Nova/main/kernel/setup.sh" | bash -s main
+
+          SUKISU_APK_URL=$(curl -s "https://api.github.com/repos/SukiSU-Nova/SukiSU-Nova/releases/latest" | jq -r '.assets[] | select(.name | endswith("arm64-v8a-release.apk")) | .browser_download_url' | head -n 1)
+          if [ -n "${SUKISU_APK_URL}" ] && [ "${SUKISU_APK_URL}" != "null" ]; then
+            wget -q "${SUKISU_APK_URL}" -O release_artifacts/SukiSU_Nova_Manager.apk || true
+          fi
+
+      - name: Setup NoMount (latest hookless Prism VFS engine)
+        run: |
+          git clone --depth 1 https://github.com/Bouteillepleine/NoMount-Suite.git /tmp/NoMount-Suite
+          patch -p1 < /tmp/NoMount-Suite/hookless/patches/nomount_kernel_integration.patch
+          patch -p1 < /tmp/NoMount-Suite/hookless/patches/nomount_fionread_do_vfs_ioctl.patch
+          cp /tmp/NoMount-Suite/hookless/src/nomount.c /tmp/NoMount-Suite/hookless/src/nomount.h fs/
+          rm -rf /tmp/NoMount-Suite
+
+          NOMOUNT_MOD_URL=$(curl -s "https://api.github.com/repos/Bouteillepleine/NoMount-Suite/releases/latest" | jq -r '.assets[] | select(.name | startswith("00_NoMount-Module-") and endswith(".zip")) | .browser_download_url' | head -n 1)
+          if [ -n "${NOMOUNT_MOD_URL}" ] && [ "${NOMOUNT_MOD_URL}" != "null" ]; then
+            wget -q "${NOMOUNT_MOD_URL}" -O release_artifacts/00_NoMount-Module.zip || true
+          fi
+
+      - name: Setup SUSFS (optional, gki-android14-6.1)
+        if: ${{ inputs.enable_susfs }}
+        run: |
+          git clone --depth 1 -b gki-android14-6.1 https://gitlab.com/simonpunk/susfs4ksu.git /tmp/susfs4ksu
+          cp -r /tmp/susfs4ksu/kernel_patches/fs/* fs/
+          cp -r /tmp/susfs4ksu/kernel_patches/include/linux/* include/linux/
+          patch -p1 --forward --fuzz=2 < /tmp/susfs4ksu/kernel_patches/50_add_susfs_in_gki-android14-6.1.patch || true
+          rm -rf /tmp/susfs4ksu
+          ls -la fs/susfs.c include/linux/susfs.h
+
+      - name: Configure Kernel
+        run: |
+          export PATH="${CLANG_DIR}/bin:${PATH}"
+          export ARCH=arm64
+          export SUBARCH=arm64
+          export CC="ccache clang"
+          export LLVM=1
+          export LLVM_IAS=1
+          export CROSS_COMPILE=aarch64-linux-gnu-
+
+          ccache -M 10G
+          ccache -z
+
+          make O=out gki_defconfig
+
+          cat << 'EOF' >> out/.config
+          CONFIG_KSU=y
+          CONFIG_KSU_MANUAL_SU=y
+          CONFIG_KPROBES=y
+          CONFIG_HAVE_KPROBES=y
+          CONFIG_KPROBE_EVENTS=y
+          CONFIG_NOMOUNT=y
+          CONFIG_OVERLAY_FS=y
+          CONFIG_TMPFS=y
+          CONFIG_TMPFS_XATTR=y
+          EOF
+
+          if [ "${{ inputs.enable_kpm }}" = "true" ]; then
+            echo "CONFIG_KPM=y" >> out/.config
+          fi
+
+          if [ "${{ inputs.enable_susfs }}" = "true" ] && [ -f "fs/susfs.c" ]; then
+            cat << 'EOF' >> out/.config
+          CONFIG_KSU_SUSFS=y
+          CONFIG_KSU_SUSFS_SUS_PATH=y
+          CONFIG_KSU_SUSFS_SUS_MOUNT=y
+          CONFIG_KSU_SUSFS_SUS_KSTAT=y
+          CONFIG_KSU_SUSFS_SUS_MAP=y
+          CONFIG_KSU_SUSFS_SPOOF_UNAME=y
+          CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y
+          CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
+          CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y
+          CONFIG_KSU_SUSFS_ENABLE_LOG=y
+          EOF
+          fi
+
+          sed -i 's/^[ \t]*//' out/.config
+
+          if [ -n "${{ inputs.branding }}" ]; then
+            sed -i "s/CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION=\"${{ inputs.branding }}\"/" out/.config || echo "CONFIG_LOCALVERSION=\"${{ inputs.branding }}\"" >> out/.config
+          fi
+
+          make O=out olddefconfig
+
+          grep -E "^CONFIG_KSU=y|^CONFIG_NOMOUNT=y|^CONFIG_KSU_SUSFS=y|^CONFIG_KPM=" out/.config
+          grep -q "^CONFIG_KSU=y" out/.config
+          grep -q "^CONFIG_NOMOUNT=y" out/.config
+
+      - name: Compile Kernel Image
+        run: |
+          export PATH="${CLANG_DIR}/bin:${PATH}"
+          export ARCH=arm64
+          export SUBARCH=arm64
+          export CC="ccache clang"
+          export LLVM=1
+          export LLVM_IAS=1
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          export KBUILD_BUILD_USER=fruitzail
+          export KBUILD_BUILD_HOST=ServerHive
+
+          make -j"$(nproc --all)" O=out Image
+          test -f out/arch/arm64/boot/Image
+          ls -lh out/arch/arm64/boot/Image
+          ccache -s
+
+      - name: Package with 64-bit AnyKernel3 (BusyBox)
+        run: |
+          git clone --depth 1 -b gki-2.0 https://github.com/WildKernels/AnyKernel3.git AnyKernel3
+          rm -rf AnyKernel3/.git AnyKernel3/README.md
+
+          cat << 'ANYKERNEL_EOF' > AnyKernel3/anykernel.sh
+          ### AnyKernel3 Script for Nothing Phone (3a) asteroids (6.1)
+          properties() { '
+          kernel.string=Asteroids Kernel (6.1) + SukiSU-Nova + NoMount
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=1
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=asteroids
+          device.name2=Asteroids
+          device.name3=calcite
+          supported.versions=14, 15, 16, 17
+          supported.patchlevels=
+          '; }
+
+          BLOCK=boot;
+          IS_SLOT_DEVICE=auto;
+          RAMDISK_COMPRESSION=auto;
+          PATCH_VBMETA_FLAG=auto;
+
+          . tools/ak3-core.sh;
+
+          split_boot;
+          flash_boot;
+          ANYKERNEL_EOF
+
+          sed -i 's/^[ \t]*//' AnyKernel3/anykernel.sh
+          cp out/arch/arm64/boot/Image AnyKernel3/Image
+
+          TIMESTAMP=$(date +'%Y%m%d_%H%M%S')
+          ZIP_NAME="AnyKernel3-asteroids-6.1-sukisu-nomount-${TIMESTAMP}.zip"
+          (cd AnyKernel3 && zip -r9 "../${ZIP_NAME}" . -x "*placeholder")
+          cp "${ZIP_NAME}" release_artifacts/
+          echo "ZIP_NAME=${ZIP_NAME}" >> "$GITHUB_ENV"
+
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ZIP_NAME }}
+          path: release_artifacts/*
+          retention-days: 14
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG_NAME="release-6.1-sukisu-$(date +'%Y%m%d%H%M')"
+          gh release create "${TAG_NAME}" release_artifacts/* \
+            --title "Asteroids Kernel 6.1 (SukiSU-Nova + NoMount)" \
+            --notes "Automated build for Nothing Phone (3a) on calcite-6.1 with SukiSU-Nova (main), NoMount (hookless Prism VFS), and 64-bit AnyKernel3 BusyBox." || echo "Release creation optional"
