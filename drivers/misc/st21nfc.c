@@ -187,7 +187,7 @@ static irqreturn_t st21nfc_clk_irq_threaded_handler(int irq, void *dev_id)
 	value = gpiod_get_value(st21nfc_dev->gpiod_clkreq) > 0 ? true : false;
 
 //Starting from here, ST native code adopts macro space due to project requirements
-#if defined(NT_PROJECT_FROGGER)
+#if IS_ENABLED(CONFIG_NOTHING_IS_FROGGER)
 	if (value) {
 		clk_prepare_enable(st21nfc_dev->s_clk);
 	} else {
@@ -198,7 +198,7 @@ static irqreturn_t st21nfc_clk_irq_threaded_handler(int irq, void *dev_id)
 #endif
 //The above is the ST native code, which uses macro space due to project requirements
 
-#ifdef NT_PROJECT_ASTEROIDS
+#if IS_ENABLED(CONFIG_NOTHING_IS_ASTEROIDS)
 	if (st21nfc_dev->clk_run && !value) {
 		clk_disable_unprepare(st21nfc_dev->s_clk);
 		st21nfc_dev->clk_run = false;
@@ -222,7 +222,7 @@ static int st21nfc_clock_select(struct st21nfc_device *st21nfc_dev)
 	unsigned int irq = 0;
 	irq = gpiod_to_irq(st21nfc_dev->gpiod_clkreq);
 //Starting from here, ST native code adopts macro space due to project requirements
-#ifdef NT_PROJECT_ASTEROIDS
+#if IS_ENABLED(CONFIG_NOTHING_IS_ASTEROIDS)
 	st21nfc_dev->s_clk = devm_clk_get(&st21nfc_dev->client->dev, "nfc_ref_clk");
 
 	/* if NULL we assume external crystal or newer MTK platform, and dont fail */
