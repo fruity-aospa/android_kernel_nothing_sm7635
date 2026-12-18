@@ -41,7 +41,6 @@ const char *buf, size_t count)					\
 
 struct cpu_sync {
 	int		cpu;
-	struct cpufreq_policy *policy;
 	unsigned int	input_boost_min;
 	unsigned int	input_boost_freq;
 };
@@ -61,7 +60,8 @@ static DEFINE_PER_CPU(struct freq_qos_request, qos_req);
 
 static void boost_adjust_notify(struct cpufreq_policy *policy)
 {
-	unsigned int cpu = policy->cpu;
+	/* The policy's online representative may change after CPU hotplug. */
+	unsigned int cpu = cpumask_first(policy->related_cpus);
 	struct cpu_sync *s = &per_cpu(sync_info, cpu);
 	unsigned int ib_min = s->input_boost_min;
 	struct freq_qos_request *req = &per_cpu(qos_req, cpu);
@@ -75,7 +75,7 @@ static void boost_adjust_notify(struct cpufreq_policy *policy)
 
 	if (ret < 0)
 		pr_err("Failed to update freq constraint in boost_adjust: %d\n",
-								ib_min);
+								ret);
 
 	pr_debug("CPU%u policy min after boost: %u kHz\n", cpu, policy->min);
 }
@@ -93,7 +93,7 @@ static void update_policy_online(void)
 		policy = cpufreq_cpu_get(i);
 		if (!policy) {
 			pr_err("%s: cpufreq policy not found for cpu%d\n",
-							__func__, i);
+						__func__, i);
 			continue;
 		}
 
@@ -107,7 +107,8 @@ static void update_policy_online(void)
 
 static void do_input_boost_rem(struct work_struct *work)
 {
-	unsigned int i, ret;
+	unsigned int i;
+	int ret;
 	struct cpu_sync *i_sync_info;
 
 	/* Reset the input_boost_min for all CPUs in the system */
@@ -117,12 +118,20 @@ static void do_input_boost_rem(struct work_struct *work)
 		i_sync_info->input_boost_min = 0;
 	}
 
-	/* Update policies for all online CPUs */
-	update_policy_online();
+	/* Release requests even if a whole policy has gone offline. */
+	for_each_possible_cpu(i) {
+		struct freq_qos_request *req = &per_cpu(qos_req, i);
+
+		if (!freq_qos_request_active(req))
+			continue;
+		ret = freq_qos_update_request(req, 0);
+		if (ret < 0)
+			pr_err("Failed to release freq constraint: %d\n", ret);
+	}
 
 	if (sched_boost_active) {
 		ret = sched_set_boost(0);
-		if (!ret)
+		if (ret)
 			pr_err("input-boost: sched boost disable failed\n");
 		sched_boost_active = false;
 	}
@@ -280,39 +289,40 @@ int input_boost_init(void)
 	for_each_possible_cpu(cpu) {
 		s = &per_cpu(sync_info, cpu);
 		s->cpu = cpu;
-		req = &per_cpu(qos_req, cpu);
 		policy = cpufreq_cpu_get(cpu);
-		s->policy = policy;
 		if (!policy) {
 			pr_err("%s: cpufreq policy not found for cpu%d\n",
 							__func__, cpu);
 			ret = -ESRCH;
-			goto remove_qos;
+			goto err_requests;
 		}
 
+		/* Shared policies need only one request, inactive until input. */
+		req = &per_cpu(qos_req, cpumask_first(policy->related_cpus));
+		if (freq_qos_request_active(req)) {
+			cpufreq_cpu_put(policy);
+			continue;
+		}
 		ret = freq_qos_add_request(&policy->constraints, req,
-						FREQ_QOS_MIN, policy->min);
+						FREQ_QOS_MIN, 0);
+		cpufreq_cpu_put(policy);
 		if (ret < 0) {
 			pr_err("%s: Failed to add freq constraint (%d)\n",
 							__func__, ret);
-			goto remove_qos;
+			goto err_requests;
 		}
 	}
 
 	ret = input_register_handler(&inputboost_input_handler);
-	if (!ret)
-		return 0;
+	if (ret)
+		goto err_requests;
+	return 0;
 
-remove_qos:
+err_requests:
 	for_each_possible_cpu(cpu) {
-		s = &per_cpu(sync_info, cpu);
 		req = &per_cpu(qos_req, cpu);
 		if (freq_qos_request_active(req))
 			freq_qos_remove_request(req);
-		if (s->policy) {
-			cpufreq_cpu_put(s->policy);
-			s->policy = NULL;
-		}
 	}
 	destroy_workqueue(input_boost_wq);
 	return ret;
