@@ -31,10 +31,6 @@ void set_restart_msg(const char *msg)
 	if (!restart_info || rst_msg_size == 0)
 		return;
 
-        if (magic[0] == 'S' && magic[1] == 'S') {
-		return;
-	}
-
 	magic[0] = magic[1] = 'S';
 	magic[2] = 0xDE;
 	magic[3] = 0xAD;
