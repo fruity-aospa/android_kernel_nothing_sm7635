@@ -20,6 +20,8 @@
 
 #define BCL_DRIVER_NAME       "bcl_soc_peripheral"
 
+#define BCL_SOCD_LOWEST_TRIP   95
+
 struct bcl_device {
 	struct device				*dev;
 	struct notifier_block			psy_nb;
@@ -122,8 +124,12 @@ static void bcl_evaluate_soc(struct work_struct *work)
 	mutex_lock(&bcl_perph->state_trans_lock);
 	if (!bcl_perph->irq_enabled)
 		goto eval_exit;
-	if (battery_depletion < bcl_perph->trip_temp)
+	if (battery_depletion < BCL_SOCD_LOWEST_TRIP &&
+	    bcl_perph->trip_val < BCL_SOCD_LOWEST_TRIP) {
+		pr_info("[SOCD] evaluate depletion=%d skip(healthy<%d)\n",
+			battery_depletion, BCL_SOCD_LOWEST_TRIP);
 		goto eval_exit;
+	}
 
 	bcl_perph->trip_val = battery_depletion;
 	mutex_unlock(&bcl_perph->state_trans_lock);

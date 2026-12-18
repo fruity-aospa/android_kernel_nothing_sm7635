@@ -2,6 +2,14 @@ load(":image_opts.bzl", "boot_image_opts")
 load(":msm_kernel_la.bzl", "define_msm_la")
 load(":target_variants.bzl", "la_variants")
 
+load("@nt_project_info//:dict.bzl",
+    "TARGET_PRODUCT",
+)
+load("@ontim_build_info//:dict.bzl",
+    "BUILD_SMT",
+    "BUILD_DUAL_85",
+)
+
 target_name = "pineapple"
 
 def define_pineapple():
@@ -98,11 +106,15 @@ def define_pineapple():
         "drivers/mailbox/qcom-ipcc.ko",
         "drivers/mfd/qcom-i2c-pmic.ko",
         "drivers/mfd/qcom-spmi-pmic.ko",
+        "drivers/misc/haptic/hapticdrv.ko",
         "drivers/misc/bhs-irq-controller.ko",
         "drivers/misc/qseecom_proxy.ko",
+        "drivers/misc/st21nfc.ko",
         "drivers/mmc/host/cqhci.ko",
         "drivers/mmc/host/sdhci-msm.ko",
         "drivers/net/phy/at803x.ko",
+        "drivers/nothing_stability/nothing_bootloader_log.ko",
+        "drivers/nothing_stability/nothing_restart_handler.ko",
         "drivers/nvmem/nvmem_qcom-spmi-sdam.ko",
         "drivers/nvmem/nvmem_qfprom.ko",
         "drivers/pci/controller/pci-msm-drv.ko",
@@ -127,6 +139,11 @@ def define_pineapple():
         "drivers/regulator/debug-regulator.ko",
         "drivers/regulator/proxy-consumer.ko",
         "drivers/regulator/qcom_pm8008-regulator.ko",
+        "drivers/regulator/wl28681-regulator.ko",
+        "drivers/regulator/sgm38120-regulator.ko",
+        "drivers/regulator/wr1241-regulator.ko",
+        "drivers/regulator/camera7ldo-regulator.ko",
+        "drivers/regulator/camera4ldo-regulator.ko",
         "drivers/regulator/qpnp-amoled-regulator.ko",
         "drivers/regulator/qpnp-lcdb-regulator.ko",
         "drivers/regulator/qti-fixed-regulator.ko",
@@ -225,6 +242,7 @@ def define_pineapple():
         "drivers/soc/qcom/sys_pm_vx.ko",
         "drivers/soc/qcom/sysmon_subsystem_stats.ko",
         "drivers/soc/qcom/tmecom/tmecom-intf.ko",
+        "drivers/soc/qcom/touchpanel_event_notify.ko",
         "drivers/soc/qcom/wcd_usbss_i2c.ko",
         "drivers/spi/spi-msm-geni.ko",
         "drivers/spmi/spmi-pmic-arb.ko",
@@ -292,7 +310,62 @@ def define_pineapple():
         "net/wireless/cfg80211.ko",
         "sound/soc/codecs/snd-soc-hdmi-codec.ko",
         "sound/usb/snd-usb-audio-qmi.ko",
+        "drivers/nothing_stability/nothing_writeback_kmsg.ko",
+        "drivers/nothing_stability/nothing_check_parts.ko",
+        "drivers/nothing_thermal/nothing_virtual_ntc.ko",
+        "drivers/nothing_stability/nothing_disk_usage.ko",
+        "drivers/nothing_stability/nothing_readahead_trace.ko",
+        "drivers/nothing_stability/nothing_task_meminfo.ko",
+        "drivers/nothing_stability/nothing_value_check.ko",
+        "drivers/nothing_stability/nothing_task_info.ko",
+        "drivers/nothing_stability/nothing_error_report.ko",
+        "drivers/nothing_stability/nothing_secure_element.ko",
+        "drivers/nothing_stability/nothing_rdump.ko",
+        "drivers/nothing_stability/nothing_debug_control.ko",
+        "drivers/soc/qcom/nt_display_notifier.ko",
+        "drivers/nothing_performance/nothing_performance.ko",
     ]
+
+    Asteroids_only_modules = [
+        "drivers/misc/hwid.ko",
+        "drivers/leds/aw20036/led_aw20036.ko",
+        "drivers/misc/slot_detect.ko",
+        "drivers/misc/cable_detect.ko",
+        "drivers/misc/secure_state.ko",
+        "drivers/misc/ois_vdd_ctrl.ko",
+        "drivers/misc/st54spi.ko",
+        "drivers/misc/rpmb_state.ko",
+    ]
+    if TARGET_PRODUCT == "Asteroids":
+        _pineapple_in_tree_modules = _pineapple_in_tree_modules + Asteroids_only_modules
+
+    Frogger_only_modules = [
+        "drivers/oem-bootinfo/bootinfo.ko",
+        "drivers/oem-bootinfo/hwinfo.ko",
+        "drivers/oem-bootinfo/errcode.ko",
+        "drivers/misc/hardware_id.ko",
+        "drivers/oem-bootinfo/cable_state.ko",
+        "drivers/leds/aw20036_frogger/led_aw20036.ko",
+        "drivers/misc/st54spi_gpio.ko",
+        "drivers/misc/secure_state.ko",
+        "drivers/misc/rpmb_state.ko",
+    ]
+    if TARGET_PRODUCT == "Frogger":
+        _pineapple_in_tree_modules = _pineapple_in_tree_modules + Frogger_only_modules
+
+    SuperContra_only_modules = [
+        "drivers/oem-bootinfo/bootinfo.ko",
+        "drivers/oem-bootinfo/hwinfo.ko",
+        "drivers/oem-bootinfo/errcode.ko",
+        "drivers/misc/hardware_id_SuperContra.ko",
+        "drivers/oem-bootinfo/cable_state.ko",
+        "drivers/misc/st54spi_gpio.ko",
+        "drivers/leds/aw20036_supercontra/led_aw20036.ko",
+        "drivers/misc/secure_state.ko",
+        "drivers/misc/rpmb_state.ko",
+    ]
+    if TARGET_PRODUCT == "SuperContra":
+       _pineapple_in_tree_modules = _pineapple_in_tree_modules + SuperContra_only_modules
 
     _pineapple_consolidate_in_tree_modules = _pineapple_in_tree_modules + [
         # keep sorted
@@ -310,9 +383,6 @@ def define_pineapple():
 
     kernel_vendor_cmdline_extras = [
         # do not sort
-        "console=ttyMSM0,115200n8",
-        "qcom_geni_serial.con_enabled=1",
-        "bootconfig",
     ]
 
     for variant in la_variants:

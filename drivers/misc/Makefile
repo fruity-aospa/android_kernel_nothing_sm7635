@@ -70,7 +70,27 @@ obj-$(CONFIG_QSEECOM_PROXY) 	+= qseecom_proxy.o
 obj-$(CONFIG_QCOM_SMCI_PROXY) 	+= smci_proxy.o
 obj-$(CONFIG_BOOTMARKER_PROXY) 	+= bootmarker_proxy.o
 obj-$(CONFIG_KINECTICS_XR_NORDIC) += kxrctrl/
+obj-$(CONFIG_ICS_HAPTIC_DRV) 	+= haptic/
+obj-$(CONFIG_ST21NFC)		+= st21nfc.o
+obj-$(CONFIG_HWID)		+= hwid.o
+ifeq ($(CONFIG_NOTHING_IS_ASTEROIDS), y)
+obj-$(CONFIG_NFC_SE_STM)		+= st54spi.o
+endif
+ifneq ($(filter y,$(CONFIG_NOTHING_IS_FROGGER) $(CONFIG_NOTHING_IS_SUPERCONTRA)),)
+obj-$(CONFIG_NFC_SE_STM_GPIO)		+= st54spi_gpio.o
+endif
+obj-$(CONFIG_NT_ANT_CABLE_DET)		+= cable_detect.o
+obj-$(CONFIG_NT_SIM_SLOT_DET)		+= slot_detect.o
+obj-$(CONFIG_NT_OIS_VDD_CTRL)		+= ois_vdd_ctrl.o
+obj-$(CONFIG_NT_SECURE_STATE)		+= secure_state.o
+obj-$(CONFIG_NT_RPMB_STATE)		+= rpmb_state.o
+obj-$(CONFIG_NOTH_HARDWARE_ID)  += hardware_id.o
+obj-$(CONFIG_NOTH_HARDWARE_ID_SUPERCONTRA)  += hardware_id_SuperContra.o
 obj-$(CONFIG_VD628x)      += vd628x/
 obj-$(CONFIG_USBMUX_PS8822)     += usbmux_ps8822.o
 obj-$(CONFIG_CCI_UTIL)          += dpin_cci_util.o
 obj-$(CONFIG_LONTIUM_LT7911UXC) += lontium-lt7911uxc.o
+ifeq ($(BUILD_SMT),true)
+subdir-ccflags-y += -DBUILD_SMT
+$(warning "Compile BUILD_SMT $(BUILD_SMT)")
+endif

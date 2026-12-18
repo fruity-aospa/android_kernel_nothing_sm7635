@@ -960,4 +960,10 @@ source "drivers/leds/trigger/Kconfig"
 comment "Simple LED drivers"
 source "drivers/leds/simple/Kconfig"
 
+comment "NT LED drivers"
+source "drivers/leds/aw20036/Kconfig"
+source "drivers/leds/aw20036_frogger/Kconfig"
+source "drivers/leds/aw20036_supercontra/Kconfig"
+source "drivers/leds/aw20108/Kconfig"
+
 endif # NEW_LEDS

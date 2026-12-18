@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0
 CFLAGS_rpmh-rsc.o := -I$(src)
+ifeq ($(BUILD_SMT),true)
+subdir-ccflags-y += -DBUILD_SMT
+endif
 obj-$(CONFIG_QCOM_AOSS_QMP) +=	qcom_aoss.o
 obj-$(CONFIG_QCOM_GENI_SE) +=	qcom-geni-se.o
 obj-$(CONFIG_QCOM_GENI_SE_MSM) += qcom-geni-se-msm.o
@@ -126,4 +129,6 @@ obj-$(CONFIG_QCOM_QFPROM_SYS) += qfprom-sys.o
 obj-$(CONFIG_QCOM_S2D_VENDOR_HOOK) += qcom_hib.o
 obj-$(CONFIG_QCOM_SECURE_HIBERNATION) += qcom_secure_hibernation.o
 obj-$(CONFIG_MSM_BAM_DMUX) += bam_dmux.o
+obj-$(CONFIG_NT_DISPLAY_NOTIFIER) += nt_display_notifier.o
+obj-$(CONFIG_NT_TOUCH_NOTIFIER) += touchpanel_event_notify.o
 obj-$(CONFIG_QCOM_SC_TCM_MEM) += sc_tcm.o

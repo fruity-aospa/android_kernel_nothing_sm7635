@@ -1039,6 +1039,13 @@ config REGULATOR_QCOM_PM8008
 	  When all seven of the PM8008 LDO regulators are disabled, the PM8008
 	  is put into a low power state.
 
+config REGULATOR_WL28681
+	tristate "WL28681 PMIC regulators"
+	help
+	  This driver provides support for the voltage regulators and top-level
+	  chip enablement, Inc. WL28681 PMIC chips. When all seven of the WL28681
+          LDO regulators are disabled, the WL28681 is put into a low power state.
+
 config REGULATOR_QCOM_RPM
 	tristate "Qualcomm RPM regulator driver"
 	depends on MFD_QCOM_RPM
@@ -1694,5 +1701,42 @@ config VIRTIO_REGULATOR
 	  Qualcomm Technologies Inc. virtual machine. Virtio regulator can vote
 	  regulator for pass through peripheral devices via regulator backend in
 	  host.
+
+config REGULATOR_SGM38120
+	tristate "SGM38120 PMIC regulators"
+	depends on MFD_I2C_PMIC
+	help
+	  This driver provides support for the voltage regulators and top-level
+	  chip enablement, Inc. SGM38120 PMIC chips. When all seven of the SGM38120
+          LDO regulators are disabled, the SGM38120 is put into a low power state.
+
+config REGULATOR_WR1241
+	tristate "WR1241 PMIC regulators"
+	depends on MFD_I2C_PMIC
+	help
+	  This driver provides support for the voltage regulators and top-level
+	  chip enablement, Inc. WR1241 PMIC chips. When all seven of the WR1241
+          LDO regulators are disabled, the WR1241 is put into a low power state.
+
+config REGULATOR_CAMERA7LDO
+	tristate "Camera seven channel LDO PMIC regulators"
+	depends on MFD_I2C_PMIC
+	help
+	  This driver provides support for the voltage regulators and top-level
+	  chip enablement of the seven channel camera LDO PMIC. Two pin compatible
+	  parts are supported, the SGM38120 and the ET5917; the driver tells them
+	  apart by their chip id. When all seven LDO regulators are disabled, the
+	  chip is put into a low power state.
+
+config REGULATOR_CAMERA4LDO
+	tristate "Camera four channel LDO PMIC regulators"
+	depends on MFD_I2C_PMIC
+	help
+	  This driver provides support for the voltage regulators of the four
+	  channel camera LDO PMIC. Two parts are supported, the AW37004 and the
+	  WR1241; they are register compatible and report the same chip id, so
+	  the part name comes from the device tree compatible and a single
+	  register description covers both. The chip EN pin is held low so that
+	  the four rails are controlled over I2C only.
 
 endif

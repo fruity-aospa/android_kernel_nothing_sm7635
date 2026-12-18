@@ -46,6 +46,7 @@ struct vib_ldo_chip {
 	struct mutex		lock;
 	struct hrtimer		overdrive_timer;
 	struct work_struct	overdrive_work;
+	struct delayed_work	nt_noise_work;
 	u16			base;
 	int			vmax_uV;
 	int			overdrive_volt_uV;
@@ -55,6 +56,8 @@ struct vib_ldo_chip {
 	bool			vib_enabled;
 	bool			disable_overdrive;
 };
+
+static struct vib_ldo_chip *g_vib_chip;
 
 static inline int qpnp_vib_ldo_poll_status(struct vib_ldo_chip *chip)
 {
@@ -203,6 +206,82 @@ static enum hrtimer_restart vib_overdrive_timer(struct hrtimer *timer)
 	return HRTIMER_NORESTART;
 }
 
+static void nt_noise_stop_work_handler(struct work_struct *work)
+{
+	struct vib_ldo_chip *chip = container_of(work, struct vib_ldo_chip, nt_noise_work.work);
+	int ret;
+
+	pr_info("nt_noise test stop\n");
+	mutex_lock(&chip->lock);
+
+	ret = qpnp_vib_ldo_enable(chip, false);
+	if (ret < 0) {
+		pr_err("disable vibration failed, ret=%d\n", ret);
+	}
+
+	chip->state = 0;
+	mutex_unlock(&chip->lock);
+}
+
+static ssize_t nt_noise_store(struct device *dev,
+	struct device_attribute *attr, const char *buf, size_t count)
+{
+	int ret = 0;
+	unsigned int val = 0;
+
+	if (!g_vib_chip) {
+		pr_err("vibrator chip not initialized\n");
+		return -ENODEV;
+	}
+
+	ret = kstrtouint(buf, 10, &val);
+	if (ret) {
+		pr_err("invalid input\n");
+		return ret;
+	}
+
+	if (val != 101) {
+		pr_info("ignore value %d (only 101 is supported)\n", val);
+		return count;
+	}
+
+	pr_info("nt_noise test start\n");
+	mutex_lock(&g_vib_chip->lock);
+
+	cancel_delayed_work_sync(&g_vib_chip->nt_noise_work);
+
+	if (!g_vib_chip->disable_overdrive) {
+		hrtimer_cancel(&g_vib_chip->overdrive_timer);
+		cancel_work_sync(&g_vib_chip->overdrive_work);
+	}
+
+	ret = qpnp_vibrator_play_on(g_vib_chip);
+	if (ret < 0) {
+		pr_err("set vibrator-on failed, ret=%d\n", ret);
+		mutex_unlock(&g_vib_chip->lock);
+		return ret;
+	}
+
+	g_vib_chip->state = 1;
+	mutex_unlock(&g_vib_chip->lock);
+
+	schedule_delayed_work(&g_vib_chip->nt_noise_work,
+		msecs_to_jiffies(5000));
+
+	return count;
+}
+
+static DEVICE_ATTR(nt_noise, 0644, NULL, nt_noise_store);
+
+static struct attribute *nt_haptic_attributes[] = {
+	&dev_attr_nt_noise.attr,
+	NULL,
+};
+
+static struct attribute_group nt_haptic_attribute_group = {
+	.attrs = nt_haptic_attributes
+};
+
 static ssize_t qpnp_vib_show_vmax(struct device *dev,
 		struct device_attribute *attr, char *buf)
 {
@@ -302,6 +381,7 @@ static int qpnp_vib_brightness_set(struct led_classdev *cdev,
 			hrtimer_cancel(&chip->overdrive_timer);
 			cancel_work_sync(&chip->overdrive_work);
 		}
+		cancel_delayed_work_sync(&chip->nt_noise_work);
 		ret = qpnp_vib_ldo_enable(chip, false);
 	}
 
@@ -318,6 +398,7 @@ static int qpnp_vibrator_ldo_suspend(struct device *dev)
 		hrtimer_cancel(&chip->overdrive_timer);
 		cancel_work_sync(&chip->overdrive_work);
 	}
+	cancel_delayed_work_sync(&chip->nt_noise_work);
 	qpnp_vib_ldo_enable(chip, false);
 	mutex_unlock(&chip->lock);
 
@@ -359,6 +440,7 @@ static int qpnp_vibrator_ldo_probe(struct platform_device *pdev)
 	chip->vib_play_ms = QPNP_VIB_PLAY_MS;
 	mutex_init(&chip->lock);
 	INIT_WORK(&chip->overdrive_work, qpnp_vib_overdrive_work);
+	INIT_DELAYED_WORK(&chip->nt_noise_work, nt_noise_stop_work_handler);
 
 	hrtimer_init(&chip->overdrive_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
 	chip->overdrive_timer.function = vib_overdrive_timer;
@@ -368,6 +450,10 @@ static int qpnp_vibrator_ldo_probe(struct platform_device *pdev)
 	chip->cdev.brightness_get = qpnp_vib_brightness_get;
 	chip->cdev.brightness_set_blocking = qpnp_vib_brightness_set;
 	chip->cdev.max_brightness = 100;
+#if IS_ENABLED(CONFIG_NOTHING_IS_SUPERCONTRA)
+        pr_info("Ensure vibrator bound transient trigger for sysfs nodes");
+        chip->cdev.default_trigger = "transient";
+#endif
 	ret = devm_led_classdev_register(&pdev->dev, &chip->cdev);
 	if (ret < 0) {
 		pr_err("Error in registering led class device, ret=%d\n", ret);
@@ -382,11 +468,23 @@ static int qpnp_vibrator_ldo_probe(struct platform_device *pdev)
 		goto sysfs_fail;
 	}
 
+	pr_info("ready create sysfs group for nt_noise\n");
+	ret = sysfs_create_group(&chip->cdev.dev->kobj, &nt_haptic_attribute_group);
+	if (ret < 0) {
+		dev_err(&pdev->dev, "Error in creating nt_noise sysfs group, ret=%d\n",
+			ret);
+		goto nt_sysfs_fail;
+	}
+
+	g_vib_chip = chip;
+
 	pr_info("Vibrator LDO successfully registered: uV = %d, overdrive = %s\n",
 		chip->vmax_uV,
 		chip->disable_overdrive ? "disabled" : "enabled");
 	return 0;
 
+nt_sysfs_fail:
+	sysfs_remove_group(&chip->cdev.dev->kobj, &nt_haptic_attribute_group);
 sysfs_fail:
 	sysfs_remove_file(&chip->cdev.dev->kobj,
 			&qpnp_vib_attrs.attr);
@@ -404,6 +502,9 @@ static int qpnp_vibrator_ldo_remove(struct platform_device *pdev)
 		hrtimer_cancel(&chip->overdrive_timer);
 		cancel_work_sync(&chip->overdrive_work);
 	}
+	cancel_delayed_work_sync(&chip->nt_noise_work);
+	sysfs_remove_group(&chip->cdev.dev->kobj, &nt_haptic_attribute_group);
+	g_vib_chip = NULL;
 	mutex_destroy(&chip->lock);
 	dev_set_drvdata(&pdev->dev, NULL);
 

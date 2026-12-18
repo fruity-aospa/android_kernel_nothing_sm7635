@@ -34,6 +34,16 @@ load(":msm_common.bzl", "define_top_level_config", "gen_config_without_source_li
 load(":msm_dtc.bzl", "define_dtc_dist")
 load(":target_variants.bzl", "la_variants")
 
+load("@nt_project_info//:dict.bzl",
+    "TARGET_PRODUCT",
+)
+
+
+load("@ontim_build_info//:dict.bzl",
+    "BUILD_SMT",
+    "BUILD_DUAL_85",
+)
+
 def _define_build_config(
         msm_target,
         target,
@@ -76,6 +86,8 @@ def _define_build_config(
             earlycon_param,
             "KERNEL_VENDOR_CMDLINE+=' {} '".format(" ".join(boot_image_opts.kernel_vendor_cmdline_extras)),
             "VENDOR_BOOTCONFIG+='androidboot.first_stage_console=1 androidboot.hardware=qcom_kp'",
+	    "BUILD_SMT={}".format(BUILD_SMT),
+	    "BUILD_DUAL_85={}".format(BUILD_DUAL_85),
             "",  # Needed for newline at end of file
         ],
     )
@@ -96,6 +108,7 @@ def _define_build_config(
         ] + [fragment for fragment in build_config_fragments] + [
             "build.config.msm.common",
             "build.config.msm.gki",
+            "build.config.nothing.{}".format(TARGET_PRODUCT),
         ],
     )
 
