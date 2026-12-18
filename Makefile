@@ -587,6 +587,7 @@ KBUILD_CFLAGS   := -Wall -Wundef -Werror=strict-prototypes -Wno-trigraphs \
 		   -fno-strict-aliasing -fno-common -fshort-wchar -fno-PIE \
 		   -Werror=implicit-function-declaration -Werror=implicit-int \
 		   -Werror=return-type -Wno-format-security \
+		   -Wno-error=format \
 		   -std=gnu11
 KBUILD_CPPFLAGS := -D__KERNEL__
 KBUILD_RUSTFLAGS := $(rust_common_flags) \
@@ -1228,6 +1229,15 @@ export MODULES_NSDEPS := $(extmod_prefix)modules.nsdeps
 
 PHONY += headers
 
+ext-mod-dir := ../sm7635-modules
+ext-mod-dirs := \
+	$(ext-mod-dir)/qcom/opensource/audio-kernel \
+	$(ext-mod-dir)/qcom/opensource/dataipa/drivers/platform/msm \
+	$(ext-mod-dir)/qcom/opensource/display-drivers \
+	$(ext-mod-dir)/qcom/opensource/mm-sys-kernel/ubwcp \
+	$(ext-mod-dir)/qcom/opensource/securemsm-kernel/smmu-proxy \
+	$(ext-mod-dir)/nxp/opensource/driver
+
 #Default location for installed headers
 ifeq ($(KBUILD_EXTMOD),)
 PHONY += archheaders archscripts
@@ -1256,6 +1266,9 @@ ifeq ($(KBUILD_EXTMOD),)
 endif
 	$(Q)$(MAKE) $(hdr-inst)=$(hdr-prefix)include/uapi
 	$(Q)$(MAKE) $(hdr-inst)=$(hdr-prefix)arch/$(SRCARCH)/include/uapi
+	$(Q)for d in $(ext-mod-dirs); do \
+		$(MAKE) $(hdr-inst)=$$d/include/uapi || exit 1; \
+	done
 
 # ---------------------------------------------------------------------------
 # Devicetree files
