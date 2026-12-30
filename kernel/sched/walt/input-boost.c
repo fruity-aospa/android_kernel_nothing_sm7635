@@ -50,8 +50,6 @@ static struct workqueue_struct *input_boost_wq;
 
 static struct work_struct input_boost_work;
 
-static bool sched_boost_active;
-
 static struct delayed_work input_boost_rem;
 static u64 last_input_time;
 #define MIN_INPUT_INTERVAL (150 * USEC_PER_MSEC)
@@ -129,24 +127,15 @@ static void do_input_boost_rem(struct work_struct *work)
 			pr_err("Failed to release freq constraint: %d\n", ret);
 	}
 
-	if (sched_boost_active) {
-		ret = sched_set_boost(0);
-		if (ret)
-			pr_err("input-boost: sched boost disable failed\n");
-		sched_boost_active = false;
-	}
+	walt_set_input_boost(NO_BOOST);
 }
 
 static void do_input_boost(struct work_struct *work)
 {
-	unsigned int cpu, ret;
+	unsigned int cpu;
 	struct cpu_sync *i_sync_info;
 
 	cancel_delayed_work_sync(&input_boost_rem);
-	if (sched_boost_active) {
-		sched_set_boost(0);
-		sched_boost_active = false;
-	}
 
 	/* Set the input_boost_min for all CPUs in the system */
 	pr_debug("Setting input boost min for all CPUs\n");
@@ -158,14 +147,7 @@ static void do_input_boost(struct work_struct *work)
 	/* Update policies for all online CPUs */
 	update_policy_online();
 
-	/* Enable scheduler boost to migrate tasks to big cluster */
-	if (sysctl_sched_boost_on_input > 0) {
-		ret = sched_set_boost(sysctl_sched_boost_on_input);
-		if (ret)
-			pr_err("input-boost: sched boost enable failed\n");
-		else
-			sched_boost_active = true;
-	}
+	walt_set_input_boost(READ_ONCE(sysctl_sched_boost_on_input));
 
 	queue_delayed_work(input_boost_wq, &input_boost_rem,
 					msecs_to_jiffies(sysctl_input_boost_ms));
@@ -281,7 +263,7 @@ int input_boost_init(void)
 
 	input_boost_wq = alloc_workqueue("inputboost_wq", WQ_HIGHPRI, 0);
 	if (!input_boost_wq)
-		return -EFAULT;
+		return -ENOMEM;
 
 	INIT_WORK(&input_boost_work, do_input_boost);
 	INIT_DELAYED_WORK(&input_boost_rem, do_input_boost_rem);

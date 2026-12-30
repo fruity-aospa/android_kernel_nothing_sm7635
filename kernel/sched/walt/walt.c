@@ -5509,7 +5509,7 @@ static void walt_init(struct work_struct *work)
 	struct ctl_table_header *hdr;
 	static atomic_t already_inited = ATOMIC_INIT(0);
 	struct root_domain *rd = cpu_rq(cpumask_first(cpu_active_mask))->rd;
-	int i;
+	int i, ret;
 
 	might_sleep();
 
@@ -5561,7 +5561,9 @@ static void walt_init(struct work_struct *work)
 	hdr = register_sysctl_table(walt_base_table);
 	kmemleak_not_leak(hdr);
 
-	input_boost_init();
+	ret = input_boost_init();
+	if (ret)
+		pr_err("WALT input boost initialization failed: %d\n", ret);
 	core_ctl_init();
 	walt_boost_init();
 	waltgov_register();

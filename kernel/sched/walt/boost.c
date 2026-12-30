@@ -18,6 +18,8 @@ unsigned int sched_boost_type;
 enum sched_boost_policy boost_policy;
 
 static DEFINE_MUTEX(boost_mutex);
+/* Input has one renewable vote, independent of reference-counted clients. */
+static int input_boost_type;
 
 void walt_init_tg(struct task_group *tg)
 {
@@ -183,84 +185,22 @@ static int sched_effective_boost(void)
 	 * priority.
 	 */
 	for (i = SCHED_BOOST_START; i < SCHED_BOOST_END; i++) {
-		if (sched_boosts[i].refcount >= 1)
+		if (i == input_boost_type || sched_boosts[i].refcount >= 1)
 			return i;
 	}
 
 	return NO_BOOST;
 }
 
-static void sched_boost_disable(int type)
+/* Called with boost_mutex held after updating a vote. */
+static void update_effective_boost(void)
 {
-	struct sched_boost_data *sb = &sched_boosts[type];
-	int next_boost, prev_boost = sched_boost_type;
+	unsigned int next_boost = sched_effective_boost();
 
-	if (sb->refcount <= 0)
-		return;
-
-	sb->refcount--;
-
-	if (sb->refcount)
-		return;
-
-	next_boost = sched_effective_boost();
-	if (next_boost == prev_boost)
-		return;
-	/*
-	 * This boost's refcount becomes zero, so it must
-	 * be disabled. Disable it first and then apply
-	 * the next boost.
-	 */
-	sched_boosts[prev_boost].exit();
-	sched_boosts[next_boost].enter();
-}
-
-static void sched_boost_enable(int type)
-{
-	struct sched_boost_data *sb = &sched_boosts[type];
-	int next_boost, prev_boost = sched_boost_type;
-
-	sb->refcount++;
-
-	if (sb->refcount != 1)
-		return;
-
-	/*
-	 * This boost enable request did not come before.
-	 * Take this new request and find the next boost
-	 * by aggregating all the enabled boosts. If there
-	 * is a change, disable the previous boost and enable
-	 * the next boost.
-	 */
-
-	next_boost = sched_effective_boost();
-	if (next_boost == prev_boost)
-		return;
-
-	sched_boosts[prev_boost].exit();
-	sched_boosts[next_boost].enter();
-}
-
-static void sched_boost_disable_all(void)
-{
-	int i;
-	int prev_boost = sched_boost_type;
-
-	if (prev_boost != NO_BOOST) {
-		sched_boosts[prev_boost].exit();
-		for (i = SCHED_BOOST_START; i < SCHED_BOOST_END; i++)
-			sched_boosts[i].refcount = 0;
+	if (next_boost != sched_boost_type) {
+		sched_boosts[sched_boost_type].exit();
+		sched_boosts[next_boost].enter();
 	}
-}
-
-static void _sched_set_boost(int type)
-{
-	if (type == 0)
-		sched_boost_disable_all();
-	else if (type > 0)
-		sched_boost_enable(type);
-	else
-		sched_boost_disable(-type);
 
 	/*
 	 * sysctl_sched_boost holds the boost request from
@@ -269,10 +209,43 @@ static void _sched_set_boost(int type)
 	 * boost here.
 	 */
 
-	sched_boost_type = sched_effective_boost();
+	sched_boost_type = next_boost;
 	sysctl_sched_boost = sched_boost_type;
 	set_boost_policy(sysctl_sched_boost);
 	trace_sched_set_boost(sysctl_sched_boost);
+}
+
+static void _sched_set_boost(int type)
+{
+	int i;
+
+	if (type == NO_BOOST) {
+		/* An explicit global reset also invalidates the input vote. */
+		input_boost_type = NO_BOOST;
+		for (i = SCHED_BOOST_START; i < SCHED_BOOST_END; i++)
+			sched_boosts[i].refcount = 0;
+	} else if (type > 0) {
+		sched_boosts[type].refcount++;
+	} else if (sched_boosts[-type].refcount > 0) {
+		sched_boosts[-type].refcount--;
+	}
+	update_effective_boost();
+}
+
+void walt_set_input_boost(int type)
+{
+	/* Invalid settings must still drop the previous input vote. */
+	if (type < NO_BOOST || type >= SCHED_BOOST_END) {
+		pr_err_ratelimited("Invalid input boost type %d\n", type);
+		type = NO_BOOST;
+	}
+
+	mutex_lock(&boost_mutex);
+	if (input_boost_type != type) {
+		input_boost_type = type;
+		update_effective_boost();
+	}
+	mutex_unlock(&boost_mutex);
 }
 
 int sched_set_boost(int type)
