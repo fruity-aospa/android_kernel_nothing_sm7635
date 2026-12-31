@@ -622,6 +622,7 @@ static int qcom_cpuss_sleep_stats_create_cl_residency_debugfs(struct qcom_target
 
 static int qcom_cpuss_read_lpm_and_residency_cfg_informaion(struct qcom_target_info *t_info)
 {
+	struct device *dev = &t_info->pdev->dev;
 	u32 val;
 	u8 i, j;
 	int ret;
@@ -636,7 +637,8 @@ static int qcom_cpuss_read_lpm_and_residency_cfg_informaion(struct qcom_target_i
 		addr = t_info->per_cpu_lpm_cfg[j];
 		ret = qcom_scm_io_readl(addr, &val);
 		if (ret)
-			return -EINVAL;
+			return dev_err_probe(dev, ret,
+					     "SCM read of CPU%u LPM config failed\n", i);
 
 		ret = qcom_cpuss_sleep_stats_create_cpu_debugfs(t_info, i, val);
 		if (ret)
@@ -646,7 +648,8 @@ static int qcom_cpuss_read_lpm_and_residency_cfg_informaion(struct qcom_target_i
 		addr += (t_info->offsets[APSS_CPU_LPM_RESIDENCY_CNTR_CFG_n] + OFFSET_4BYTES * i);
 		ret = qcom_scm_io_readl(addr, &val);
 		if (ret)
-			return -EINVAL;
+			return dev_err_probe(dev, ret,
+					     "SCM read of CPU%u residency config failed\n", i);
 
 		ret = qcom_cpuss_sleep_stats_create_cpu_residency_debugfs(t_info, i, val);
 		if (ret)
@@ -657,7 +660,8 @@ static int qcom_cpuss_read_lpm_and_residency_cfg_informaion(struct qcom_target_i
 	addr = t_info->l3_seq_lpm_cfg;
 	ret = qcom_scm_io_readl(addr, &val);
 	if (ret)
-		return -EINVAL;
+		return dev_err_probe(dev, ret,
+				     "SCM read of cluster LPM config failed\n");
 
 	ret = qcom_cpuss_sleep_stats_create_cluster_debugfs(t_info, val);
 	if (ret)
@@ -667,7 +671,8 @@ static int qcom_cpuss_read_lpm_and_residency_cfg_informaion(struct qcom_target_i
 	addr = t_info->apss_seq_mem_base + t_info->offsets[APSS_CL_LPM_RESIDENCY_CNTR_CFG];
 	ret = qcom_scm_io_readl(addr, &val);
 	if (ret)
-		return -EINVAL;
+		return dev_err_probe(dev, ret,
+				     "SCM read of cluster residency config failed\n");
 
 	ret = qcom_cpuss_sleep_stats_create_cl_residency_debugfs(t_info, val);
 
@@ -689,6 +694,9 @@ static int qcom_cpuss_sleep_stats_probe(struct platform_device *pdev)
 	struct resource *res;
 	int cpu, pcpu;
 
+	if (!qcom_scm_is_available())
+		return -EPROBE_DEFER;
+
 	t_info = devm_kzalloc(&pdev->dev, sizeof(struct qcom_target_info),
 			      GFP_KERNEL);
 	if (!t_info)
@@ -696,8 +704,6 @@ static int qcom_cpuss_sleep_stats_probe(struct platform_device *pdev)
 
 	INIT_LIST_HEAD(&t_info->complete_stats.node);
 
-	root_dir = debugfs_create_dir("qcom_cpuss_sleep_stats", NULL);
-	t_info->stats_rootdir = root_dir;
 	t_info->pdev = pdev;
 
 	memset(t_info->cpu_pcpu_map, U8_MAX, MAX_POSSIBLE_CPUS);
@@ -742,13 +748,18 @@ static int qcom_cpuss_sleep_stats_probe(struct platform_device *pdev)
 	if (!t_info->offsets)
 		return -ENODEV;
 
+	root_dir = debugfs_create_dir("qcom_cpuss_sleep_stats", NULL);
+	t_info->stats_rootdir = root_dir;
+
 	/*
 	 * Function to read cfgs register to know lpm stats per cpu/cluster and
 	 * create debugfs
 	 */
 	ret = qcom_cpuss_read_lpm_and_residency_cfg_informaion(t_info);
-	if (ret)
+	if (ret) {
+		debugfs_remove_recursive(root_dir);
 		return ret;
+	}
 
 	debugfs_create_file("stats", 0444, root_dir,
 				(void *) &t_info->complete_stats.node,
